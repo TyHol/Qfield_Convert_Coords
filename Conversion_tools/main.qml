@@ -34,7 +34,7 @@ Item {
 
 
 //changable stuff 
-property var filetimedate : "v2.6 4.6.26.1" // version date
+property var filetimedate : "v2.6.1 23.12.26.1" // version date
 property var mapsUrlOption: 3 // Default external map: 1=GMaps pin, 2=GMaps nav, 3=OSM, 4=OSRM route
 property var _lastX: 0; property var _lastY: 0; property var _lastEPSG: 4326 // last coords for re-render on setting change
 property string _lastWarnedEPSGs: "" // tracks last EPSG combo that triggered a Helmert warning
@@ -238,7 +238,6 @@ Component.onCompleted: {
     showBtnBIG.checked     = appSettings.showBtnBIG
     showCrosshair.checked  = appSettings.showCrosshair
     showDMSboxes.checked   = appSettings.showDMSboxes
-    showCustomisation.checked = appSettings.showCustomisation
     showGeomlessBtn.checked = appSettings.showGeomless
     geomlessLongPressSettingsChk.checked = appSettings.geomlessLongPressSettings
     geomlessActionGroup.checkedButton = [geomlessActionGeomless, geomlessActionGPS, geomlessActionScreen][appSettings.geomlessShortPressAction]
@@ -559,34 +558,7 @@ function handlePaste(clipboardText, createPointAndZoom, alwaysZoom) {
         return e + ' ' + n;
     }
 
-    // --- Universal single-coordinate parser ---
-    // Accepts a string representing one lat or lon value in any of:
-    //   Decimal degrees:      "53.3498"  or  "-53.3498"
-    //   Degrees decimal mins: "53 20.988"  or  "53° 20.988'"  or  "N53 20.988"
-    //   DMS:                  "53 20 59.28"  or  "53° 20' 59.28\"N"
-    // (call after normalising °'" to spaces)
-    // Returns decimal degrees, or null if unparseable.
-    function parseCoordPart(s) {
-        s = s.trim();
-        // Pull off a leading hemisphere letter (N/S/E/W)
-        let hemi = '';
-        let hLead = s.match(/^([NSEWnsew])\s*/);
-        if (hLead) { hemi = hLead[1].toUpperCase(); s = s.substring(hLead[0].length).trim(); }
-        // Pull off a trailing hemisphere letter
-        let hTrail = s.match(/\s*([NSEWnsew])$/);
-        if (hTrail) { hemi = hTrail[1].toUpperCase(); s = s.substring(0, s.length - hTrail[0].length).trim(); }
-
-        let parts = s.split(/\s+/).map(Number);
-        if (parts.length === 0 || parts.length > 3 || parts.some(isNaN)) return null;
-
-        let decimal = Math.abs(parts[0]);
-        if (parts.length >= 2) decimal += parts[1] / 60;
-        if (parts.length >= 3) decimal += parts[2] / 3600;
-
-        // Apply sign: explicit negative degree OR S/W hemisphere
-        if (parts[0] < 0 || hemi === 'S' || hemi === 'W') decimal = -decimal;
-        return decimal;
-    }
+    // Single lat/lon values are parsed by parseCoordPart() (plugin level).
 
     // Helper: open the format dialog with pre-filled values
     function showFormatDialog(displayText, a, b, formatIdx) {
@@ -682,9 +654,14 @@ function handlePaste(clipboardText, createPointAndZoom, alwaysZoom) {
         return true
     }
 
-    // ── 0d. Geohash: 6–12 base-32 chars (checked after grid refs) ────────
+    // ── 0d. Geohash: 6–12 base-32 chars ──────────────────────────────────
+    // Grid refs win: "N1593034300" and "TQ308080" are valid geohash strings
+    // too, so skip a grid-square letter + digits, and plain numbers.
     var ghTest = raw.trim()
-    if (Geohash.isValid(ghTest)) {
+    var gridLike = compact.match(/^([A-Za-z]{1,2})\d+$/)
+    var looksLikeGridRef = gridLike !== null &&
+        !!(gridLike[1].length === 1 ? igletterMatrix : ukletterMatrix)[gridLike[1].toUpperCase()]
+    if (Geohash.isValid(ghTest) && /[A-Za-z]/.test(ghTest) && !looksLikeGridRef) {
         var ghDec = Geohash.decode(ghTest)
         if (ghDec !== null && Math.abs(ghDec.lat) <= 90 && Math.abs(ghDec.lon) <= 180) {
             var ghDisp = "Geohash: " + ghTest + "  → " + ghDec.lat.toFixed(5) + ", " + ghDec.lon.toFixed(5)
@@ -721,10 +698,9 @@ function handlePaste(clipboardText, createPointAndZoom, alwaysZoom) {
     else {
         // Pre-normalise letter-based unit markers (d = degrees, m = minutes, s = seconds)
         // only when followed by space, comma, hemisphere letter, or end-of-string.
-        let dmsLetterPresent = /\d[dDmMsS](?=[\s,NSEWnsew]|$)/.test(raw);
-        let rawForNorm = dmsLetterPresent
-            ? raw.replace(/(\d)([dDmMsS])(?=[\s,NSEWnsew]|$)/g, '$1')
-            : raw;
+        let degRaw = tidyCoordSeparators(raw);   // "lat; lon", EU "53,35; -6,26", stray commas
+        let dmsLetterPresent = /\d[dDmMsS](?=[\s,NSEWnsew]|$)/.test(degRaw);
+        let rawForNorm = dmsLetterPresent ? stripDmsLetters(degRaw) : degRaw;
 
         // Normalise degree/minute/second symbols to plain spaces.
         // Also normalise Unicode prime ′ (U+2032) and double-prime ″ (U+2033).
@@ -733,7 +709,7 @@ function handlePaste(clipboardText, createPointAndZoom, alwaysZoom) {
 
         // DMS/hemisphere markers mean it's clearly lat/lon; plain decimals are ambiguous.
         // Include letter-based unit markers (d/m/s) in this test, checked on original raw.
-        let hasDmsHemi = /[°'"′″NSEWnsew]/.test(raw) || dmsLetterPresent;
+        let hasDmsHemi = /[°'"′″NSEWnsew]/.test(degRaw) || dmsLetterPresent;
 
         let commaIdx = norm.indexOf(',');
         if (commaIdx > 0) {
@@ -816,7 +792,7 @@ function diagnosePasteError(raw) {
         if (digits.length > 10)
             return qsTr("Looks like an Irish Grid ref but has %1 digits — maximum is 10 (e.g. O 15930 34300).").arg(digits.length);
         if (!igletterMatrix[letter])
-            return qsTr("'%1' is not a valid Irish Grid square. Valid letters: A–E, F–H, J–K, L–P, Q–T, V–Z (I and U are not used).").arg(letter);
+            return qsTr("'%1' is not a valid Irish Grid square. Valid letters: A–H and J–Z (I is not used).").arg(letter);
     }
 
     // Looks like UK Grid (2 letters + digits) — check digit count and square validity
@@ -1075,7 +1051,7 @@ Dialog {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            font.pixelSize: Theme.fontSizeSmall
+            font: Theme.tipFont
             text: "<b>Valid formats:</b><br>" +
                   "<b>Irish Grid</b> — 1 letter + 10 digits<br>" +
                   "&#160;&#160;O 15930 34300 &#160;or&#160; O1593034300<br>" +
@@ -1984,7 +1960,6 @@ Dialog {
  visible: false
  modal: true
  font: Theme.defaultFont
- Layout.preferredHeight: 35
  width: 380
 
 
@@ -3883,6 +3858,7 @@ Dialog {
  'R': { first: 1, second: 1 },
  'S': { first: 2, second: 1 },
  'T': { first: 3, second: 1 },
+ 'U': { first: 4, second: 1 },
  'L': { first: 0, second: 2 },
  'M': { first: 1, second: 2 },
  'N': { first: 2, second: 2 },
@@ -4364,8 +4340,34 @@ function w3wToCoords(words, callback) {
         function(err)  { callback(null, err) })
 }
 
+// Tidies the separators in a pasted coordinate pair: "lat; lon" (and EU decimals
+// "53,35; -6,26"), doubled commas and stray leading/trailing commas.
+function tidyCoordSeparators(s) {
+    s = (s || '').trim();
+    if (s.indexOf(';') !== -1) {
+        if (s.indexOf(',') !== -1 && s.indexOf('.') === -1)
+            s = s.replace(/,/g, '.');   // "53,35; -6,26": the commas are decimal points
+        s = s.replace(/;/g, ',');
+    }
+    return s.replace(/,(\s*,)+/g, ',').replace(/^[\s,]+|[\s,]+$/g, '');
+}
+
+// Removes d/m/s unit letters written straight after a number ("51d 56.583m N").
+// An "s" only counts as seconds after a minutes marker in the same value;
+// otherwise it is the hemisphere, e.g. "33.8688S" is South.
+function stripDmsLetters(s) {
+    return s.split(',').map(function(part) {
+        var hasMinutes = /\d[mM](?=[\s,NSEWnsew]|$)/.test(part);
+        return part.replace(/(\d)([dDmMsS])(?=[\s,NSEWnsew]|$)/g, function(all, digit, unit) {
+            return (unit === 's' || unit === 'S') && !hasMinutes ? all : digit;
+        });
+    }).join(',');
+}
+
 // Parses a single lat or lon value from any of: decimal, DDM, DMS, with optional N/S/E/W.
 // Call after normalising °'" to spaces. Returns decimal degrees, or null if unparseable.
+// Minutes and seconds must be 0 to under 60, and only the last value may have decimals,
+// so "-6.2603 100" (a longitude followed by an altitude) is rejected, not misread.
 function parseCoordPart(s) {
     s = s.trim();
     var hemi = '';
@@ -4373,22 +4375,25 @@ function parseCoordPart(s) {
     if (hLead) { hemi = hLead[1].toUpperCase(); s = s.substring(hLead[0].length).trim(); }
     var hTrail = s.match(/\s*([NSEWnsew])$/);
     if (hTrail) { hemi = hTrail[1].toUpperCase(); s = s.substring(0, s.length - hTrail[0].length).trim(); }
+    if (s === '') return null;
+    var negative = s.charAt(0) === '-';            // also "-0 7.5" (just west of Greenwich)
     var parts = s.split(/\s+/).map(Number);
-    if (parts.length === 0 || parts.length > 3 || parts.some(isNaN)) return null;
+    if (parts.length > 3 || parts.some(function(p) { return !isFinite(p); })) return null;
+    for (var i = 1; i < parts.length; i++)
+        if (!Number.isInteger(parts[i - 1]) || parts[i] < 0 || parts[i] >= 60) return null;
     var decimal = Math.abs(parts[0]);
     if (parts.length >= 2) decimal += parts[1] / 60;
     if (parts.length >= 3) decimal += parts[2] / 3600;
-    if (parts[0] < 0 || hemi === 'S' || hemi === 'W') decimal = -decimal;
+    if (negative || hemi === 'S' || hemi === 'W') decimal = -decimal;
     return decimal;
 }
 
 // Parses a "lat, lon" string in any degree format. Returns {lat, lon} or null.
 // Accepts °/'/", Unicode primes, letter markers (d/m/s), comma or no-comma with hemispheres.
 function parseDegreeCoordPair(raw) {
+    raw = tidyCoordSeparators(raw);
     var dmsLetterPresent = /\d[dDmMsS](?=[\s,NSEWnsew]|$)/.test(raw);
-    var rawForNorm = dmsLetterPresent
-        ? raw.replace(/(\d)([dDmMsS])(?=[\s,NSEWnsew]|$)/g, '$1')
-        : raw;
+    var rawForNorm = dmsLetterPresent ? stripDmsLetters(raw) : raw;
     var norm = rawForNorm.replace(/[°′″]/g, ' ').replace(/['"]/g, ' ').replace(/\s+/g, ' ').trim();
 
     // Comma-separated pair (most common)

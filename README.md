@@ -2,7 +2,7 @@
 
 A plugin for the [QField](https://qfield.org/) mobile GIS app that converts between coordinate systems, creates points, and adds Irish/UK grid reference search to the QField locator bar.
 
-> **Version:** 2.5.1 — 23 Apr 2026 | **Author:** Tyhol | **Repository:** https://github.com/TyHol/Qfield_Convert_Coords
+> **Version:** 2.6.1 — 23 Dec 2026 | **Author:** Tyhol | **Repository:** https://github.com/TyHol/Qfield_Convert_Coords
 
 ---
 
@@ -23,6 +23,7 @@ A plugin for the [QField](https://qfield.org/) mobile GIS app that converts betw
 - [Grid Reference Search](#grid-reference-search)
 - [Snap Photo](#snap-photo)
 - [Settings](#settings)
+- [What's New in 2.6.1](#whats-new-in-261)
 - [What's New in 2.5](#whats-new-in-25)
 
 ---
@@ -172,6 +173,8 @@ Accepts a wide range of coordinate formats:
 | Projected coordinates | `313621, 234156` |
 | geo: URI | `geo:53.3498,-6.2603` |
 
+Latitude and longitude can be separated by a comma, a semicolon, or just a space (with hemisphere letters or a minus sign). Unit letters such as `51d 56m 30s N` work too.
+
 A **Confirm coordinate format** dialog appears before anything is committed, showing the parsed text and the resulting coordinates. Tap **Apply** to accept or **Cancel** to abort.
 
 For **WKT Point** pastes, a **Select CRS** step appears first — choose from Project CRS, Layer CRS, Custom 1, or Custom 2. The coordinates are then reprojected to WGS84 and passed through the normal confirm dialog.
@@ -264,6 +267,20 @@ Restores all settings and CRS codes to defaults (Custom 1 → project CRS, Custo
 ---
 
 *All settings and CRS selections are persisted between sessions.*
+
+---
+
+## What's New in 2.6.1
+
+Bug fixes:
+
+- **Grid references without spaces** (`N1593034300`, `TQ308080`) were read as Geohash codes. They are recognised as grid references again.
+- **S straight after a number** (`33.8688S, 151.2093E`) was taken as "seconds" and the point landed in the northern hemisphere. It now means South.
+- **A third number**, such as the altitude in `53.3498 -6.2603 100`, was read as minutes of longitude. It is now rejected so you can edit it, as are minutes or seconds of 60 or more.
+- **`-0 7.5`** (just west of Greenwich) keeps its minus sign.
+- **Semicolons** between latitude and longitude (`53.3498; -6.2603`, or `53,3498; -6,2603` with decimal commas), doubled commas and stray commas now work.
+- **Irish Grid square U** is accepted.
+- **Saved settings** for the feature form after adding a point, what happens after adding a point, and the geomless button and its actions were not applied when QField started. They are now.
 
 ---
 
