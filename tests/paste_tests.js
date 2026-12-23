@@ -2,7 +2,8 @@
 // Run with: node tests/paste_tests.js
 //
 // These run the plugin's REAL code: handlePaste, diagnosePasteError, parseCoordPart,
-// parseDegreeCoordPair and their helpers are extracted from main.qml at run time,
+// parseDegreeCoordPair, the degree/minute/second box helpers and the paste helpers
+// are extracted from main.qml at run time,
 // together with the real mgrs/olc/geohash/w3w libraries, and only the QField-only
 // objects are stubbed. Each paste is reported as the dialog it would open, so the
 // tests can't pass on a copy of the logic that has drifted from the plugin.
@@ -613,6 +614,34 @@ testDeg('-0 DDM',                '51 30.5, -0 7.5',               51+30.5/60, -0
 testDeg('DDM + altitude → null', '51 56.2 -1 1.5 100',            null);
 testDeg('minutes 60 → null',     '53 60, -6 15',                  null);
 testDeg('empty → null',          '',                              null);
+
+// ── Separate degree / minute / second boxes ───────────────────────────────────
+console.log('\n── Degree / minute / second boxes ──');
+const boxes = vm.createContext({});
+vm.runInContext(['dmsBoxesToDecimal', 'decTODeg', 'decimalToMinutes', 'degtoSeconds']
+    .map(f => extract(qml, 'function ' + f + '(')).join('\n'), boxes);
+function testBox(label, actual, expected) {
+    const ok = typeof expected === 'number'
+        ? typeof actual === 'number' && Math.abs(actual - expected) < 0.00001
+        : actual === expected;
+    if (ok) { process.stdout.write(`  ✓ ${label}\n`); passed++; }
+    else    { process.stdout.write(`  ✗ ${label}\n    result: ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})\n`); failed++; }
+}
+testBox('-0 7 30 → west of Greenwich', boxes.dmsBoxesToDecimal('-0', '7', '30'),     -0.125);
+testBox('0 7 30',                      boxes.dmsBoxesToDecimal('0', '7', '30'),      0.125);
+testBox('-6 15 0',                     boxes.dmsBoxesToDecimal('-6', '15', '0'),     -6.25);
+testBox('53 20 59.28',                 boxes.dmsBoxesToDecimal('53', '20', '59.28'), 53 + 20/60 + 59.28/3600);
+testBox('decimal degrees only',        boxes.dmsBoxesToDecimal('-0.5', '', ''),      -0.5);
+testBox('" -0 " with spaces',          boxes.dmsBoxesToDecimal(' -0 ', '30', ''),    -0.5);
+testBox('decTODeg(-0.125) → "-0"',     boxes.decTODeg(-0.125), '-0');
+testBox('decTODeg(-53.8) → "-53"',     boxes.decTODeg(-53.8),  '-53');
+testBox('decTODeg(53.8) → "53"',       boxes.decTODeg(53.8),   '53');
+testBox('decTODeg(0) → "0"',           boxes.decTODeg(0),      '0');
+// Filling the boxes from a coordinate and reading them back gives the same coordinate.
+for (const v of [-0.125, 0.125, -0.0001, -6.25, 53.3498, -33.8688, 151.2093]) {
+    const back = boxes.dmsBoxesToDecimal(String(boxes.decTODeg(v)), String(boxes.decimalToMinutes(v)), boxes.degtoSeconds(v));
+    testBox(`boxes round trip ${v}`, back, v);
+}
 
 // ── Summary ───────────────────────────────────────────────────────────────────
 console.log(`\n── Results: ${passed} passed, ${failed} failed ──\n`);

@@ -34,7 +34,7 @@ Item {
 
 
 //changable stuff 
-property var filetimedate : "v2.6.1 23.12.26.1" // version date
+property var filetimedate : "v2.6.2 23.12.26.2" // version date
 property var mapsUrlOption: 3 // Default external map: 1=GMaps pin, 2=GMaps nav, 3=OSM, 4=OSRM route
 property var _lastX: 0; property var _lastY: 0; property var _lastEPSG: 4326 // last coords for re-render on setting change
 property string _lastWarnedEPSGs: "" // tracks last EPSG combo that triggered a Helmert warning
@@ -2683,9 +2683,9 @@ RowLayout {
  repeat: false
  onTriggered: {
  var value = parseFloat(latDegrees.text)
- if (!isNaN(value)) {
- value = Math.max(-90, Math.min(90, value))
- latDegrees.text = value // update to safe value (preserve decimals)
+ // Only rewrite out-of-range values: rewriting "-0" as a number would make it "0"
+ if (!isNaN(value) && (value < -90 || value > 90)) {
+ latDegrees.text = Math.max(-90, Math.min(90, value))
  }
  }
  }
@@ -2800,9 +2800,9 @@ Timer {
  repeat: false
  onTriggered: {
  var value = parseFloat(lonDegrees.text)
- if (!isNaN(value)) {
- value = Math.max(-180, Math.min(180, value))
- lonDegrees.text = value
+ // Only rewrite out-of-range values: rewriting "-0" as a number would make it "0"
+ if (!isNaN(value) && (value < -180 || value > 180)) {
+ lonDegrees.text = Math.max(-180, Math.min(180, value))
  }
  }
 }
@@ -2952,14 +2952,8 @@ RowLayout {
     }
     onClicked: { convertFromLastEdited() }
     onPressAndHold: {
-        var latDeg = parseFloat(latDegrees.text) || 0
-        var latMin = parseFloat(latMinutes.text) || 0
-        var latSec = parseFloat(latSeconds.visible ? latSeconds.text : "0") || 0
-        var lonDeg = parseFloat(lonDegrees.text) || 0
-        var lonMin = parseFloat(lonMinutes.text) || 0
-        var lonSec = parseFloat(lonSeconds.visible ? lonSeconds.text : "0") || 0
-        var latD = (latDeg < 0) ? latDeg - latMin/60 - latSec/3600 : latDeg + latMin/60 + latSec/3600
-        var lonD = (lonDeg < 0) ? lonDeg - lonMin/60 - lonSec/3600 : lonDeg + lonMin/60 + lonSec/3600
+        var latD = dmsBoxesToDecimal(latDegrees.text, latMinutes.text, latSeconds.visible ? latSeconds.text : "0")
+        var lonD = dmsBoxesToDecimal(lonDegrees.text, lonMinutes.text, lonSeconds.visible ? lonSeconds.text : "0")
         wgs84Box.isProgrammaticUpdate = true
         wgs84Box.text = latD.toFixed(decimalsd.text) + ", " + lonD.toFixed(decimalsd.text)
         updateCoordinates(lonD, latD, 4326, custom1CRS.text, custom2CRS.text, 5)
@@ -4025,14 +4019,21 @@ function decimalToDDM(decimal, isLat) {
  
 
 
+// Decimal degrees from the separate degree / minute / second boxes. The sign is
+// taken from the degree text, so "-0" with 7' 30" (just west of Greenwich, or just
+// south of the equator) stays negative; parseFloat("-0") || 0 would lose it.
+function dmsBoxesToDecimal(degText, minText, secText) {
+    var value = Math.abs(parseFloat(degText) || 0) + (parseFloat(minText) || 0) / 60 + (parseFloat(secText) || 0) / 3600
+    return String(degText).trim().charAt(0) === '-' ? -value : value
+}
+
 function decTODeg(decimal) {
 if (typeof decimal !== 'number' || isNaN(decimal)) {
  return ''
  }
  
- const sign = decimal < 0 ? -1 : 1
- const absDecimal = Math.abs(decimal)
- return Math.floor(absDecimal) * sign
+ // Text, not a number, so "-0" survives: -0.125 shows as -0° 7' 30", not 0° 7' 30"
+ return (decimal < 0 ? "-" : "") + Math.floor(Math.abs(decimal))
 }
 
 
@@ -4181,14 +4182,8 @@ function degtoSeconds(decimal) {
 // Auto-converts from last edited box if coordinates are dirty
 function convertFromLastEdited() {
         if (lastEditedBox === "dms_boxes") {
-            var latDeg = parseFloat(latDegrees.text) || 0
-            var latMin = parseFloat(latMinutes.text) || 0
-            var latSec = parseFloat(latSeconds.text) || 0
-            var lonDeg = parseFloat(lonDegrees.text) || 0
-            var lonMin = parseFloat(lonMinutes.text) || 0
-            var lonSec = parseFloat(lonSeconds.text) || 0
-            var lat = (latDeg < 0) ? latDeg - latMin/60 - latSec/3600 : latDeg + latMin/60 + latSec/3600
-            var lon = (lonDeg < 0) ? lonDeg - lonMin/60 - lonSec/3600 : lonDeg + lonMin/60 + lonSec/3600
+            var lat = dmsBoxesToDecimal(latDegrees.text, latMinutes.text, latSeconds.text)
+            var lon = dmsBoxesToDecimal(lonDegrees.text, lonMinutes.text, lonSeconds.text)
             if (Math.abs(lat) > 90)       { mainWindow.displayToast(qsTr("Latitude must be between -90 and 90")); return }
             if (Math.abs(lon) > 180)      { mainWindow.displayToast(qsTr("Longitude must be between -180 and 180")); return }
             wgs84Box.isProgrammaticUpdate = true

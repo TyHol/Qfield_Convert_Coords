@@ -2,7 +2,7 @@
 
 A plugin for the [QField](https://qfield.org/) mobile GIS app that converts between coordinate systems, creates points, and adds Irish/UK grid reference search to the QField locator bar.
 
-> **Version:** 2.6.1 — 23 Dec 2026 | **Author:** Tyhol | **Repository:** https://github.com/TyHol/Qfield_Convert_Coords
+> **Version:** 2.6.2 — 23 Dec 2026 | **Author:** Tyhol | **Repository:** https://github.com/TyHol/Qfield_Convert_Coords
 
 ---
 
@@ -23,6 +23,7 @@ A plugin for the [QField](https://qfield.org/) mobile GIS app that converts betw
 - [Grid Reference Search](#grid-reference-search)
 - [Snap Photo](#snap-photo)
 - [Settings](#settings)
+- [What's New in 2.6.2](#whats-new-in-262)
 - [What's New in 2.6.1](#whats-new-in-261)
 - [What's New in 2.5](#whats-new-in-25)
 
@@ -267,6 +268,14 @@ Restores all settings and CRS codes to defaults (Custom 1 → project CRS, Custo
 ---
 
 *All settings and CRS selections are persisted between sessions.*
+
+---
+
+## What's New in 2.6.2
+
+Bug fix for the separate degree / minute / second boxes:
+
+- **`-0` degrees keeps its minus sign.** A point just west of Greenwich or just south of the equator, such as -0° 7' 30", was converted as +0.125 instead of -0.125. Filling the boxes from such a coordinate also showed `0` instead of `-0`, and the boxes' range check turned a typed `-0` into `0`.
 
 ---
 
